@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "native-opentui-${{ steps.ver.outputs.opentui }}" >/dev/null 2>&1; then
+          if gh release view "native-opentui-${{ steps.ver.outputs.opentui }}" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx 'libopentui-x86_64.so'; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
@@ -77,6 +77,10 @@ jobs:
           tag="native-opentui-${{ steps.ver.outputs.opentui }}"
           gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
           gh release create "$tag" \
+            dist-native/libopentui-aarch64.so \
+            dist-native/opencode-shim-aarch64.so \
+            dist-native/libopentui-x86_64.so \
+            dist-native/opencode-shim-x86_64.so \
             dist-native/libopentui.so \
             dist-native/opencode-shim.so \
             dist-native/SHA256SUMS \
