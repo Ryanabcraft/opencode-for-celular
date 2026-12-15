@@ -6,7 +6,7 @@ dentro do Termux — sem PC, sem SSH, sem container, sem build velho de terceiro
 ## Cole isto no Termux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Ryanabcraft/opencode-for-celular/main/install-termux.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Ryanabcraft/opencode-for-celular/main/install-termux.sh -o install.sh && sh install.sh
 ```
 
 Depois:
@@ -51,7 +51,7 @@ foi mergeado upstream. O shim também redireciona `/bin/sh`, `/bin/bash`,
 ## Requisitos
 
 - **Termux do [F-Droid](https://f-droid.org/packages/com.termux/)** (o da Play Store está abandonado)
-- Android arm64 (`uname -m` precisa dar `aarch64`)
+- Android arm64 ou x86_64 (`uname -m` precisa dar `aarch64` ou `x86_64`)
 - ~700 MB livres durante a instalação (downloads + binário final de ~260 MB)
 
 O instalador pede a permissão de armazenamento (para abrir projetos do
