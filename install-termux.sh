@@ -73,12 +73,23 @@ opentui_ver=$(curl -fsSL "https://raw.githubusercontent.com/anomalyco/opencode/$
 [ -n "$opentui_ver" ] || die "não descobri a versão do opentui do OpenCode $tag"
 echo "libs nativas Android (opentui $opentui_ver, $ARCH)..."
 native="https://github.com/$REPO/releases/download/native-opentui-$opentui_ver"
-curl -fL -o "libopentui-$ARCH.so" "$native/libopentui-$ARCH.so" </dev/null \
-  || die "release native-opentui-$opentui_ver sem lib $ARCH ainda (CI compila; tente de novo em alguns minutos)"
-curl -fsSL -o "opencode-shim-$ARCH.so" "$native/opencode-shim-$ARCH.so" </dev/null
+# Release nova tem nome com arch; a antiga (só aarch64) não tinha.
+if curl -fL -o "libopentui-$ARCH.so" "$native/libopentui-$ARCH.so" </dev/null; then
+  curl -fsSL -o "opencode-shim-$ARCH.so" "$native/opencode-shim-$ARCH.so" </dev/null
+elif [ "$ARCH" = aarch64 ]; then
+  curl -fL -o "libopentui-$ARCH.so" "$native/libopentui.so" </dev/null \
+    || die "release native-opentui-$opentui_ver sem lib $ARCH ainda (CI compila; tente de novo em alguns minutos)"
+  curl -fsSL -o "opencode-shim-$ARCH.so" "$native/opencode-shim.so" </dev/null
+else
+  die "release native-opentui-$opentui_ver sem lib $ARCH ainda (CI compila; tente de novo em alguns minutos)"
+fi
 curl -fsSL -o native-SHA256SUMS "$native/SHA256SUMS" </dev/null
-grep -E "  (libopentui|opencode-shim)-$ARCH\.so\$" native-SHA256SUMS | sha256sum -c - >/dev/null \
-  || die "hash das libs nativas não confere"
+# Confere o hash pelo nome que a release usa (com ou sem arch).
+for f in libopentui opencode-shim; do
+  h=$(grep -E "  $f(-$ARCH)?\.so\$" native-SHA256SUMS | head -n1 | cut -d' ' -f1)
+  [ -n "$h" ] && [ "$h" = "$(sha256sum "$f-$ARCH.so" | cut -d' ' -f1)" ] \
+    || die "hash de $f não confere"
+done
 
 # --- 4. Patch: bundle oficial dentro do Bun Android ---
 curl -fsSL -o patch-bun.py "$RAW/tools/patch-bun.py" </dev/null
