@@ -1,0 +1,84 @@
+name: libs nativas Android
+
+# Compila libopentui.so + opencode-shim.so para Android arm64 e publica
+# na release native-opentui-<versão>, que o install-termux.sh baixa.
+# Roda quando o shim/patch muda, toda semana (para pegar OpenCode novo)
+# e manualmente.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "shim/**"
+      - "patches/**"
+      - "scripts/build-native.sh"
+      - ".github/workflows/native.yml"
+  schedule:
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Recompilar mesmo se a release já existe"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descobrir versões (OpenCode mais novo -> opentui dele)
+        id: ver
+        run: |
+          tag=$(curl -fsSL "https://api.github.com/repos/anomalyco/opencode/releases?per_page=30" \
+            | grep -o '"tag_name": *"v[0-9][^"]*"' | head -n1 | sed 's/.*"\(v[^"]*\)"/\1/')
+          opentui=$(curl -fsSL "https://raw.githubusercontent.com/anomalyco/opencode/$tag/package.json" \
+            | grep -o '"@opentui/core": *"[0-9][^"]*"' | head -n1 | sed 's/.*"\([0-9][^"]*\)"/\1/')
+          echo "opencode=$tag" >> "$GITHUB_OUTPUT"
+          echo "opentui=$opentui" >> "$GITHUB_OUTPUT"
+          echo "OpenCode $tag usa opentui $opentui"
+
+      - name: Já existe release para essa versão?
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "native-opentui-${{ steps.ver.outputs.opentui }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Instalar zig 0.17.1 e NDK r28
+        if: steps.exists.outputs.exists == 'false' || inputs.force
+        run: |
+          curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+          tar --no-same-owner -xf /tmp/zig.tar.xz -C /tmp
+          curl -fsSL -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r28-linux.zip
+          unzip -q /tmp/ndk.zip -d /tmp
+
+      - name: Compilar libs nativas
+        if: steps.exists.outputs.exists == 'false' || inputs.force
+        env:
+          OPENTUI_VERSION: ${{ steps.ver.outputs.opentui }}
+          ZIG_BIN: /tmp/zig-x86_64-linux-0.17.1/zig
+          ANDROID_NDK_HOME: /tmp/android-ndk-r28
+        run: bash scripts/build-native.sh
+
+      - name: Publicar release
+        if: steps.exists.outputs.exists == 'false' || inputs.force
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="native-opentui-${{ steps.ver.outputs.opentui }}"
+          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" \
+            dist-native/libopentui.so \
+            dist-native/opencode-shim.so \
+            dist-native/SHA256SUMS \
+            --title "Libs nativas Android (opentui ${{ steps.ver.outputs.opentui }})" \
+            --notes "libopentui.so ${{ steps.ver.outputs.opentui }} compilada para Android arm64 (bionic) + opencode-shim.so. Usadas pelo install-termux.sh com o OpenCode ${{ steps.ver.outputs.opencode }}."
