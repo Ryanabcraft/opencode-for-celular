@@ -14,7 +14,7 @@ Uso: patch-bun.py <opencode-oficial> <bun-android> <saida>
 import struct
 import sys
 
-PAGE = 0x10000  # aarch64: alinhamento que o Bun usa no ELF
+PAGE = {183: 0x10000, 62: 0x1000}  # alinhamento que o Bun usa no ELF, por arch
 PT_LOAD = 1
 PF_W = 2
 SHT_NOBITS = 8
@@ -30,8 +30,9 @@ class Elf:
     def __init__(self, data):
         if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
             raise ValueError("não é ELF64 little-endian")
-        if struct.unpack_from("<H", data, 18)[0] != 183:
-            raise ValueError("não é aarch64")
+        self.machine = struct.unpack_from("<H", data, 18)[0]
+        if self.machine not in PAGE:
+            raise ValueError("arch não suportada (só aarch64 e x86_64)")
         self.data = data
         self.phoff, self.shoff = struct.unpack_from("<QQ", data, 32)
         self.phentsize, self.phnum = struct.unpack_from("<HH", data, 54)
@@ -95,10 +96,11 @@ def inject(bun_android, payload):
         raise ValueError("Bun Android sem segmento RW")
 
     # Payload mora depois de todos os LOAD, dentro do RW estendido.
-    new_vaddr = align_up(max_vaddr_end, PAGE)
+    page = PAGE[elf.machine]
+    new_vaddr = align_up(max_vaddr_end, page)
     new_offset = rw[2] + (new_vaddr - rw[3])
     content_size = 8 + len(payload)
-    aligned_size = align_up(content_size, PAGE)
+    aligned_size = align_up(content_size, page)
 
     # Tudo que estava depois do RW em arquivo (headers de seção etc.)
     # precisa andar para depois do payload: esse trecho vira BSS
