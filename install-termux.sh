@@ -115,6 +115,13 @@ export OPENCODE_RIPGREP_PATH="\$PREFIX/bin/rg"
 export OPENCODE_DISABLE_FILEWATCHER=1
 export OPENCODE_DISABLE_FFF=1
 export OPENCODE_DISABLE_AUTOUPDATE=1
+# "opencode upgrade" atualiza pelo nosso repo (o update interno não
+# reconhece esta instalação e o instalador oficial é glibc).
+case "\${1:-}" in
+  upgrade|update)
+    echo "atualizando pelo opencode-for-celular..."
+    curl -fsSL "https://raw.githubusercontent.com/$REPO/main/install-termux.sh" -o "\$TMPDIR/opencode-install.sh" </dev/null && exec sh "\$TMPDIR/opencode-install.sh" ;;
+esac
 exec "$DEST/opencode.bin" "\$@"
 EOF
 chmod 755 "$PREFIX/bin/opencode.new"
