@@ -23,11 +23,13 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <malloc.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
@@ -76,6 +78,17 @@ static void install_sigsys(void) {
 
 __attribute__((constructor)) static void shim_init(void) {
     install_sigsys();
+    /* Heap tagging do Android põe uma tag no byte alto dos ponteiros
+     * do malloc. O OpenTUI guarda handles nativos em Number do JS e
+     * recusa ponteiro acima de 2^53 ("Pointer exceeds safe integer
+     * range"). Desligar a tag no início do processo faz os handles
+     * voltarem como endereços normais. */
+#ifdef M_BIONIC_SET_HEAP_TAGGING_LEVEL
+    mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
+#endif
+#ifdef PR_SET_TAGGED_ADDR_CTRL
+    prctl(PR_SET_TAGGED_ADDR_CTRL, 0, 0, 0, 0);
+#endif
 }
 
 /* O app (Bun/JS) pode registrar o próprio SIGSYS; guardamos o dele e
