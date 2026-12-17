@@ -8,7 +8,7 @@
 #     bash scripts/build-native.sh
 # Saída: dist-native/{libopentui,opencode-shim}-{aarch64,x86_64}.so + SHA256SUMS
 # (também copia os nomes sem arch = aarch64, compatibilidade)
-set -euo pipefail
+set -euox pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OPENTUI_VERSION="${OPENTUI_VERSION:?defina OPENTUI_VERSION (ex. 0.9.13)}"
@@ -43,11 +43,11 @@ build_arch() {
 
   # --- sysroot bionic mesclado (o zig não traz headers do bionic) ---
   rm -rf "$INC" && mkdir -p "$INC/__opentui" "$INC/yoga"
-  cp -a "$SYS/usr/include/." "$INC/"
-  cp -a "$SYS/usr/include/$TRIPLE/." "$INC/"
-  cp -a packages/native/src/vendor/miniaudio/miniaudio.h "$INC/miniaudio.h"
-  cp -a packages/native/zig-deps/yoga/yoga "$INC/yoga/yoga"
-  cp -a packages/native/src/yoga-bridge.h "$INC/__opentui/yoga-bridge.h"
+  cp -r "$SYS/usr/include/." "$INC/"
+  cp -r "$SYS/usr/include/$TRIPLE/." "$INC/"
+  cp -r packages/native/src/vendor/miniaudio/miniaudio.h "$INC/miniaudio.h"
+  cp -r packages/native/zig-deps/yoga/yoga "$INC/yoga/yoga"
+  cp -r packages/native/src/yoga-bridge.h "$INC/__opentui/yoga-bridge.h"
   printf '#define _Nullable\n#define _Nonnull\n#include "../miniaudio.h"\n' \
     > "$INC/__opentui/miniaudio_shimmed.h"
   printf '#define _Nullable\n#define _Nonnull\n#include <stdarg.h>\n#include "yoga-bridge.h"\n' \
