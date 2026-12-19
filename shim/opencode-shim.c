@@ -234,3 +234,55 @@ int openat(int dirfd, const char *path, int flags, ...) {
     const char *p = dirfd == AT_FDCWD ? redirect(path, buf, sizeof(buf)) : NULL;
     return real(dirfd, p ? p : path, flags, mode);
 }
+/* ---- syscalls novas demais para kernels antigos (ex.: tablet 4.19) ----
+ * Bun chama epoll_pwait2 (kernel 5.11+), close_range (5.9+), openat2
+ * (5.6+), faccessat2 (5.8+), pidfd_open (5.3+) esperando fallback em
+ * ENOSYS, mas em kernel velho + seccomp isso pode virar segfault
+ * (0x10000004 no tablet do Ryan). Interceptamos na libc e damos o
+ * fallback seguro direto, sem chegar na syscall nova. */
+#include <sys/epoll.h>
+#include <time.h>
+#include <limits.h>
+
+int epoll_pwait2(int epfd, struct epoll_event *events, int maxevents,
+                 const struct timespec *timeout, const sigset_t *sigmask) {
+    int ms = -1;
+    if (timeout) {
+        long long total = (long long)timeout->tv_sec * 1000 +
+                          timeout->tv_nsec / 1000000;
+        if (timeout->tv_nsec % 1000000) total++;
+        ms = total > INT_MAX ? INT_MAX : (int)total;
+    }
+    return epoll_pwait(epfd, events, maxevents, ms, sigmask);
+}
+
+int close_range(unsigned int first, unsigned int last, int flags) {
+    /* Emula fechando um a um (ignora CLOSE_RANGE_CLOEXEC: fecha mesmo). */
+    (void)flags;
+    if (last > 65536) last = 65536;
+    for (unsigned int fd = first; fd <= last; fd++)
+        close((int)fd);
+    return 0;
+}
+
+int openat2(int dirfd, const char *path, void *how, size_t size) {
+    (void)dirfd; (void)path; (void)how; (void)size;
+    errno = ENOSYS;
+    return -1;
+}
+
+int faccessat2(int dirfd, const char *path, int mode, int flags) {
+    return faccessat(dirfd, path, mode, flags);
+}
+
+int pidfd_open(pid_t pid, unsigned int flags) {
+    (void)pid; (void)flags;
+    errno = ENOSYS;
+    return -1;
+}
+
+int clone3(void *args, size_t size) {
+    (void)args; (void)size;
+    errno = ENOSYS;
+    return -1;
+}
