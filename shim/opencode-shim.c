@@ -234,6 +234,7 @@ int openat(int dirfd, const char *path, int flags, ...) {
     const char *p = dirfd == AT_FDCWD ? redirect(path, buf, sizeof(buf)) : NULL;
     return real(dirfd, p ? p : path, flags, mode);
 }
+
 /* ---- syscalls novas demais para kernels antigos (ex.: tablet 4.19) ----
  * Bun chama epoll_pwait2 (kernel 5.11+), close_range (5.9+), openat2
  * (5.6+), faccessat2 (5.8+), pidfd_open (5.3+) esperando fallback em
@@ -283,6 +284,108 @@ int pidfd_open(pid_t pid, unsigned int flags) {
 
 int clone3(void *args, size_t size) {
     (void)args; (void)size;
+    errno = ENOSYS;
+    return -1;
+}
+
+/* ---- syscall() cru: Bun chama io_uring/epoll_pwait2 direto ----
+ * As interceptações de wrapper acima não pegam quando o Bun usa
+ * syscall(NR_...) direto. Em kernel 4.19 (tablet) isso crasha em
+ * vez de cair no fallback. Aqui devolvemos ENOSYS limpo para as
+ * syscalls pós-4.19 e repassamos o resto via asm, sem recursão
+ * no dlsym. Números asm-generic, iguais em aarch64 e x86_64. */
+static long raw_syscall6(long nr, long a1, long a2, long a3,
+                         long a4, long a5, long a6) {
+#if defined(__aarch64__)
+    register long x8 __asm__("x8") = nr;
+    register long x0 __asm__("x0") = a1;
+    register long x1 __asm__("x1") = a2;
+    register long x2 __asm__("x2") = a3;
+    register long x3 __asm__("x3") = a4;
+    register long x4 __asm__("x4") = a5;
+    register long x5 __asm__("x5") = a6;
+    __asm__ volatile("svc 0"
+                     : "+r"(x0)
+                     : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5)
+                     : "memory");
+    return x0;
+#elif defined(__x86_64__)
+    long ret;
+    register long r10 __asm__("r10") = a4;
+    register long r8 __asm__("r8") = a5;
+    register long r9 __asm__("r9") = a6;
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(nr), "D"(a1), "S"(a2), "d"(a3),
+                       "r"(r10), "r"(r8), "r"(r9)
+                     : "rcx", "r11", "memory");
+    return ret;
+#else
+    (void)nr; (void)a1; (void)a2; (void)a3; (void)a4; (void)a5; (void)a6;
+    return -ENOSYS;
+#endif
+}
+
+static int blocked_syscall(long nr) {
+    switch (nr) {
+    case 425: /* io_uring_setup */
+    case 426: /* io_uring_enter */
+    case 427: /* io_uring_register */
+    case 434: /* pidfd_open */
+    case 435: /* clone3 */
+    case 436: /* close_range */
+    case 437: /* openat2 */
+    case 438: /* pidfd_getfd */
+    case 439: /* faccessat2 */
+    case 440: /* process_madvise */
+    case 441: /* epoll_pwait2 */
+    case 442: /* mount_setattr */
+    case 452: /* fchmodat2 */
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+long syscall(long nr, ...) {
+    va_list ap;
+    va_start(ap, nr);
+    long a1 = va_arg(ap, long);
+    long a2 = va_arg(ap, long);
+    long a3 = va_arg(ap, long);
+    long a4 = va_arg(ap, long);
+    long a5 = va_arg(ap, long);
+    long a6 = va_arg(ap, long);
+    va_end(ap);
+    if (blocked_syscall(nr)) {
+        errno = ENOSYS;
+        return -1;
+    }
+    long ret = raw_syscall6(nr, a1, a2, a3, a4, a5, a6);
+    if (ret < 0 && ret >= -4095) {
+        errno = (int)-ret;
+        return -1;
+    }
+    return ret;
+}
+
+int io_uring_setup(unsigned int entries, void *params) {
+    (void)entries; (void)params;
+    errno = ENOSYS;
+    return -1;
+}
+
+int io_uring_enter(int fd, unsigned int to_submit, unsigned int min_complete,
+                   unsigned int flags, void *sig, size_t sigsz) {
+    (void)fd; (void)to_submit; (void)min_complete;
+    (void)flags; (void)sig; (void)sigsz;
+    errno = ENOSYS;
+    return -1;
+}
+
+int io_uring_register(int fd, unsigned int opcode, void *arg,
+                      unsigned int nr_args) {
+    (void)fd; (void)opcode; (void)arg; (void)nr_args;
     errno = ENOSYS;
     return -1;
 }
